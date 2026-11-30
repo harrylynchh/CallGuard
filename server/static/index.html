@@ -4,81 +4,176 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CallGuard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;700&display=swap">
 <style>
-  :root { --bg: #f6f4ef; --panel: #fff; --ink: #16181d; --muted: #5d6270; --line: #e2ded4;
-          --low: #1f7a3f; --medium: #b36b00; --high: #c0152f; --accent: #1d4e89; }
+  :root {
+    --paper: #f7f6f2; --surface: #fff; --ink: #1c1d1f; --ink-2: #5a5d63;
+    --rule: #e1dfd8; --rule-strong: #c9c6bd; --accent: #22415f; --accent-hover: #182f46;
+    --low: #2e6b45; --medium: #9a5b00; --high: #b0222e;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink);
-         font: 18px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 1.5rem 1rem; }
-  h1 { margin: 0; font-size: 2.2rem; }
-  .tagline { color: var(--muted); margin: .2rem 0 1.5rem; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 1.2rem; margin-bottom: 1.5rem; }
-  h2 { margin: 0 0 .8rem; font-size: .95rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-  #scripts { display: flex; flex-wrap: wrap; gap: .6rem; }
-  button { font: inherit; border: 1px solid var(--accent); color: var(--accent); background: #fff;
-           border-radius: 999px; padding: .4rem 1rem; cursor: pointer; }
-  button:hover { background: var(--accent); color: #fff; }
-  #calls { list-style: none; margin: 0; padding: 0; }
-  #calls a { display: flex; align-items: center; gap: 1rem; padding: .8rem .4rem; border-top: 1px solid var(--line);
-             color: inherit; text-decoration: none; }
-  #calls li:first-child a { border-top: 0; }
-  #calls a:hover { background: var(--bg); }
-  .from { font-weight: 700; flex: 1; overflow-wrap: anywhere; }
-  .tag { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  .risk { color: #fff; border-radius: 6px; padding: .1rem .6rem; font-weight: 700; font-size: .9rem; min-width: 5.5rem; text-align: center; }
-  .risk.Low { background: var(--low); } .risk.Medium { background: var(--medium); } .risk.High { background: var(--high); }
-  .live { color: var(--high); font-weight: 700; }
-  .empty { color: var(--muted); font-style: italic; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font: 17px/1.5 "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .topbar { border-bottom: 1px solid var(--rule); background: var(--surface); }
+  .topbar .inner { max-width: 1040px; margin: 0 auto; padding: 1rem 1.5rem; display: flex; align-items: baseline; gap: 1rem; }
+  .wordmark { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; margin: 0; }
+  .topbar .note { color: var(--ink-2); font-size: .95rem; }
+
+  main { max-width: 1040px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+  section + section { margin-top: 2.75rem; }
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: .75rem; }
+  h2 { margin: 0; font-size: 1.35rem; font-weight: 700; }
+  .section-head p { margin: 0; color: var(--ink-2); font-size: .95rem; }
+
+  .table { background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; }
+  .row { display: grid; grid-template-columns: minmax(0, 2fr) 1fr 1fr 1.2fr 1.1fr; gap: 1rem; align-items: center; padding: .85rem 1.1rem; }
+  .row + .row { border-top: 1px solid var(--rule); }
+  .row.head { font-size: .85rem; font-weight: 500; color: var(--ink-2); padding-top: .6rem; padding-bottom: .6rem; border-bottom: 1px solid var(--rule); }
+  a.row { color: inherit; text-decoration: none; }
+  a.row:hover { background: #fbfaf7; }
+  a.row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .caller { font-weight: 700; overflow-wrap: anywhere; }
+  .muted { color: var(--ink-2); }
+  .status-live { color: var(--high); font-weight: 500; }
+  .status-live::before { content: ""; display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; margin-right: .45rem; vertical-align: .1em; }
+  .risk { font-weight: 700; }
+  .risk::before { content: ""; display: inline-block; width: .6rem; height: .6rem; border-radius: 2px; margin-right: .5rem; vertical-align: .05em; }
+  .risk.Low { color: var(--low); } .risk.Low::before { background: var(--low); }
+  .risk.Medium { color: var(--medium); } .risk.Medium::before { background: var(--medium); }
+  .risk.High { color: var(--high); } .risk.High::before { background: var(--high); }
+  .risk .score { color: var(--ink-2); font-weight: 400; margin-left: .35rem; }
+
+  .empty { padding: 2.25rem 1.1rem; text-align: center; color: var(--ink-2); }
+  .empty strong { display: block; color: var(--ink); font-weight: 500; margin-bottom: .2rem; }
+
+  .scripts .row { grid-template-columns: minmax(0, 1fr) auto; }
+  .scripts .name { font-weight: 500; }
+  .scripts .file { color: var(--ink-2); font-size: .9rem; }
+  button {
+    font: inherit; font-weight: 500; font-size: .95rem; cursor: pointer;
+    background: var(--accent); color: #fff; border: 1px solid var(--accent);
+    border-radius: 4px; padding: .45rem 1.1rem;
+  }
+  button:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .6; cursor: default; }
+  .error { color: var(--high); font-size: .95rem; margin: .6rem 0 0; }
+
+  @media (max-width: 720px) {
+    .topbar .note { display: none; }
+    main { padding: 1.5rem 1rem 3rem; }
+    .section-head { flex-direction: column; gap: .2rem; }
+    .row.head { display: none; }
+    .calls .row { grid-template-columns: 1fr auto; gap: .2rem 1rem; }
+    .calls .row .source, .calls .row .started { display: none; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>CallGuard</h1>
-  <p class="tagline">Live scam screening for incoming calls.</p>
+<header class="topbar">
+  <div class="inner">
+    <h1 class="wordmark">CallGuard</h1>
+    <span class="note">Scam screening for incoming calls</span>
+  </div>
+</header>
 
-  <section>
-    <h2>Replay a scripted call</h2>
-    <div id="scripts"><span class="empty">Loading…</span></div>
+<main>
+  <section class="calls">
+    <div class="section-head">
+      <h2>Calls</h2>
+      <p>Select a call to see its transcript and any flagged phrases.</p>
+    </div>
+    <div class="table">
+      <div class="row head" id="calls-head" hidden>
+        <span>Caller</span><span class="source">Type</span><span class="started">Started</span><span>Status</span><span>Risk</span>
+      </div>
+      <div id="calls"></div>
+      <div class="empty" id="no-calls">
+        <strong>No calls yet</strong>
+        Calls to the CallGuard number appear here, as do practice calls started below.
+      </div>
+    </div>
   </section>
 
-  <section>
-    <h2>Calls</h2>
-    <ul id="calls"></ul>
-    <p class="empty" id="no-calls">No calls yet. Call the CallGuard number or start a replay.</p>
+  <section class="scripts">
+    <div class="section-head">
+      <h2>Practice calls</h2>
+      <p>Plays a written script through the detector. No phone is dialed.</p>
+    </div>
+    <div class="table" id="scripts"><div class="empty">Loading scripts…</div></div>
+    <p class="error" id="script-error" hidden></p>
   </section>
-</div>
+</main>
 
 <script>
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (t) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const prettyName = (name) => name.replace(/[_-]+/g, " ");
 
-  async function startReplay(script) {
-    const response = await fetch(`/replay?script=${encodeURIComponent(script)}`, { method: "POST" });
-    if (response.ok) location.href = (await response.json()).url;
-    else alert(await response.text());
+  const SCRIPT_NAMES = {
+    scam_irs: "IRS impersonation",
+    scam_tech_support: "Tech support scam",
+    legit_pharmacy: "Pharmacy refill reminder",
+  };
+  const scriptName = (id) => SCRIPT_NAMES[id] ?? id.replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+  function formatPhone(number) {
+    const us = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(number);
+    return us ? `(${us[1]}) ${us[2]}-${us[3]}` : number;
+  }
+
+  async function startReplay(script, button) {
+    button.disabled = true;
+    $("script-error").hidden = true;
+    try {
+      const response = await fetch(`/replay?script=${encodeURIComponent(script)}`, { method: "POST" });
+      if (!response.ok) throw new Error(await response.text());
+      location.href = (await response.json()).url;
+    } catch (err) {
+      $("script-error").textContent = `Couldn't start that script: ${err.message}`;
+      $("script-error").hidden = false;
+      button.disabled = false;
+    }
   }
 
   async function loadScripts() {
     const scripts = await (await fetch("/api/scripts")).json();
-    $("scripts").replaceChildren(...scripts.map((name) => {
+    if (scripts.length === 0) {
+      $("scripts").innerHTML = `<div class="empty">No scripts found in fixtures/scripts.</div>`;
+      return;
+    }
+    $("scripts").replaceChildren(...scripts.map((id) => {
+      const row = document.createElement("div");
+      row.className = "row";
+      row.innerHTML = `<div><div class="name">${escapeHtml(scriptName(id))}</div>
+        <div class="file">${escapeHtml(id)}.txt</div></div>`;
       const button = document.createElement("button");
-      button.textContent = prettyName(name);
-      button.onclick = () => startReplay(name);
-      return button;
+      button.textContent = "Play";
+      button.setAttribute("aria-label", `Play ${scriptName(id)}`);
+      button.onclick = () => startReplay(id, button);
+      row.append(button);
+      return row;
     }));
   }
 
   function callRow(call) {
-    const started = new Date(call.started_at_ms).toLocaleTimeString();
-    const status = call.ended ? started : `<span class="live">● Live</span>`;
-    return `<li><a href="/calls/${encodeURIComponent(call.id)}">
-      <span class="from">${escapeHtml(call.from)}</span>
-      <span class="tag">${call.source}</span>
-      <span class="tag">${status}</span>
-      <span class="risk ${call.risk.level}">${call.risk.level} · ${call.risk.score}</span>
-    </a></li>`;
+    const replay = call.source === "replay";
+    const who = replay ? scriptName(call.from.replace(/^Replay: /, "")) : formatPhone(call.from);
+    const started = new Date(call.started_at_ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const status = call.ended ? `<span class="muted">Ended</span>` : `<span class="status-live">In progress</span>`;
+    return `<a class="row" href="/calls/${encodeURIComponent(call.id)}">
+      <span class="caller">${escapeHtml(who)}</span>
+      <span class="source muted">${replay ? "Practice" : "Phone"}</span>
+      <span class="started muted">${started}</span>
+      ${status}
+      <span class="risk ${call.risk.level}">${call.risk.level}<span class="score">${call.risk.score}</span></span>
+    </a>`;
   }
 
   async function refreshCalls() {
@@ -86,7 +181,10 @@
       const calls = await (await fetch("/api/calls")).json();
       $("calls").innerHTML = calls.map(callRow).join("");
       $("no-calls").hidden = calls.length > 0;
-    } catch { /* server restarting; try again next tick */ }
+      $("calls-head").hidden = calls.length === 0;
+    } catch {
+      // The server is probably restarting. The next poll will catch up.
+    }
   }
 
   loadScripts();
