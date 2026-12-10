@@ -5,7 +5,7 @@ use std::fmt;
 use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
 
-use crate::risk::Thresholds;
+use crate::{model::ScamModel, risk::Thresholds};
 
 /// The rules shipped with the crate.
 pub const DEFAULT_RULES: &str = include_str!("../rules.toml");
@@ -25,10 +25,49 @@ impl Rule {
     }
 }
 
+/// How the classifier's probability turns into risk points. The model alone
+/// tops out at `high_points`, which by default is one short of High, so a
+/// High rating needs at least one phrase rule to agree.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct MlThresholds {
+    pub medium_p: f64,
+    pub medium_points: u32,
+    pub high_p: f64,
+    pub high_points: u32,
+}
+
+impl Default for MlThresholds {
+    fn default() -> Self {
+        Self {
+            medium_p: 0.75,
+            medium_points: 3,
+            high_p: 0.92,
+            high_points: 5,
+        }
+    }
+}
+
+impl MlThresholds {
+    /// Points for a scam probability.
+    pub fn points(&self, p: f64) -> u32 {
+        if p >= self.high_p {
+            self.high_points
+        } else if p >= self.medium_p {
+            self.medium_points
+        } else {
+            0
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct RuleSet {
     pub rules: Vec<Rule>,
     pub thresholds: Thresholds,
+    pub ml: MlThresholds,
+    /// `None` means phrase rules only.
+    pub model: Option<ScamModel>,
 }
 
 #[derive(Debug)]
@@ -55,6 +94,8 @@ impl std::error::Error for RulesError {}
 #[derive(Deserialize)]
 struct RawRuleSet {
     thresholds: Thresholds,
+    #[serde(default)]
+    ml: MlThresholds,
     rules: Vec<RawRule>,
 }
 
@@ -80,12 +121,21 @@ impl RuleSet {
         Ok(Self {
             rules,
             thresholds: raw.thresholds,
+            ml: raw.ml,
+            model: None,
         })
     }
 
-    /// The built-in `rules.toml`.
+    /// The built-in `rules.toml` plus the built-in `model.json`.
     pub fn default_rules() -> Self {
-        Self::from_toml(DEFAULT_RULES).expect("bundled rules.toml is valid")
+        Self::from_toml(DEFAULT_RULES)
+            .expect("bundled rules.toml is valid")
+            .with_model(ScamModel::bundled())
+    }
+
+    pub fn with_model(mut self, model: ScamModel) -> Self {
+        self.model = Some(model);
+        self
     }
 }
 
@@ -141,6 +191,30 @@ mod tests {
         let rules = RuleSet::default_rules();
         assert_eq!(rules.rules.len(), 6);
         assert_eq!((rules.thresholds.medium, rules.thresholds.high), (3, 6));
+        assert!(rules.model.is_some());
+    }
+
+    #[test]
+    fn ml_section_is_optional_and_overridable() {
+        let plain = RuleSet::from_toml(&rule(r#"["x"]"#, "[]")).unwrap();
+        assert_eq!(plain.ml, MlThresholds::default());
+        assert!(plain.model.is_none());
+
+        let custom = format!(
+            "[ml]\nmedium_p = 0.5\nhigh_p = 0.6\nhigh_points = 9\n{}",
+            rule(r#"["x"]"#, "[]")
+        );
+        let ml = RuleSet::from_toml(&custom).unwrap().ml;
+        assert_eq!((ml.medium_p, ml.medium_points, ml.high_points), (0.5, 3, 9));
+    }
+
+    #[test]
+    fn probabilities_map_to_points() {
+        let ml = MlThresholds::default();
+        assert_eq!(
+            [0.1, 0.74, 0.75, 0.91, 0.92, 1.0].map(|p| ml.points(p)),
+            [0, 0, 3, 3, 5, 5]
+        );
     }
 
     #[test]

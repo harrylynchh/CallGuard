@@ -60,6 +60,9 @@ async fn replays_score_like_the_fixtures() {
         ("scam_irs", "High"),
         ("scam_tech_support", "High"),
         ("legit_pharmacy", "Low"),
+        ("legit_dentist", "Low"),
+        // Only the statistical model flags this one, so it stops at Medium.
+        ("scam_relief", "Medium"),
     ] {
         let summary = replay(&app, script).await;
         assert_eq!(summary["risk"]["level"], level, "{script}: {summary}");
@@ -70,7 +73,7 @@ async fn replays_score_like_the_fixtures() {
         serde_json::from_str::<Vec<serde_json::Value>>(&list)
             .unwrap()
             .len(),
-        3
+        5
     );
 }
 
@@ -114,7 +117,7 @@ async fn rejects_bad_replay_and_unknown_calls() {
     assert_eq!(status, 200);
     assert_eq!(
         scripts,
-        r#"["legit_pharmacy","scam_irs","scam_tech_support"]"#
+        r#"["legit_dentist","legit_pharmacy","scam_irs","scam_relief","scam_tech_support"]"#
     );
     let (status, index) = get(app, "/").await;
     assert!(status == 200 && index.contains("CallGuard"));

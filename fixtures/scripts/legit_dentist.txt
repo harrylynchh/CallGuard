@@ -1,0 +1,5 @@
+CALLER: Hi, this is Maria from Dr. Patel's dental office calling to confirm your cleaning on Tuesday at ten thirty.
+USER: Oh yes, that works for me.
+CALLER: Great. Please bring your insurance card, and if you need to reschedule you can call the front desk during business hours.
+USER: Okay, thank you.
+CALLER: Thanks, we will see you Tuesday.

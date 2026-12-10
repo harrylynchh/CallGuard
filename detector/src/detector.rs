@@ -10,6 +10,9 @@ use crate::{
     rules::{Rule, RuleSet},
 };
 
+/// `Flag::rule_id` for flags raised by the statistical model.
+pub const ML_RULE_ID: &str = "ml_classifier";
+
 /// A rule match inside one transcript.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Match {
@@ -55,6 +58,10 @@ pub struct CallDetector {
     /// `(rule, phrase)` already flagged in the caller's current utterance, so
     /// that interim results and the final for the same words flag only once.
     flagged_in_utterance: HashSet<(String, String)>,
+    /// Everything the caller has said in finalized utterances, for the model.
+    caller_text: String,
+    /// Points the model has contributed so far (it can only go up).
+    ml_points: u32,
     score: u32,
 }
 
@@ -64,6 +71,8 @@ impl CallDetector {
             rules,
             scored_rules: HashSet::new(),
             flagged_in_utterance: HashSet::new(),
+            caller_text: String::new(),
+            ml_points: 0,
             score: 0,
         }
     }
@@ -92,13 +101,14 @@ impl CallDetector {
             .iter()
             .flat_map(|rule| rule.find_all(text).map(move |m| (rule, to_match(rule, m))))
             .collect();
-        let flags = matches
+        let mut flags: Vec<Flag> = matches
             .iter()
             .filter_map(|(rule, m)| self.raise(rule, m))
             .collect();
 
         if is_final {
             self.flagged_in_utterance.clear();
+            flags.extend(self.consult_model(text));
         }
         let risk = self.risk();
         Observation {
@@ -107,6 +117,34 @@ impl CallDetector {
             risk,
             risk_changed: risk != before,
         }
+    }
+
+    /// Adds the finalized utterance to what the caller has said so far and
+    /// asks the model about all of it. Only finals count, so partial results
+    /// can't swing the score. Returns a flag when the model's points rise.
+    fn consult_model(&mut self, text: &str) -> Option<Flag> {
+        if !self.caller_text.is_empty() {
+            self.caller_text.push(' ');
+        }
+        self.caller_text.push_str(text);
+
+        let rules = Arc::clone(&self.rules);
+        let p = rules.model.as_ref()?.predict(&self.caller_text)?;
+        let points = rules.ml.points(p);
+        if points <= self.ml_points {
+            return None;
+        }
+        let added = points - self.ml_points;
+        self.ml_points = points;
+        self.score += added;
+        Some(Flag {
+            rule_id: ML_RULE_ID.to_string(),
+            description: "Overall wording resembles known scam calls".to_string(),
+            phrase: format!("{:.0}% match to scam scripts", p * 100.0),
+            weight: points,
+            added,
+            match_end: text.len(),
+        })
     }
 
     /// Raises a flag for `m` unless this utterance already flagged it, adding
@@ -233,5 +271,108 @@ mod tests {
             rules.contains("secrecy") && rules.contains("tech_support"),
             "{flags:?}"
         );
+    }
+
+    // --- statistical model ---------------------------------------------
+
+    use crate::ScamModel;
+
+    /// z = -2 + weight/norm: "prize" alone gives p = 0.98 (5 points),
+    /// "lottery" alone p = 0.82 (3 points), both p = 0.99. Neither word is
+    /// in rules.toml, so only the model can react to them.
+    const TINY_MODEL: &str = r#"{"version":1,"bias":-2.0,"min_words":3,
+        "features":{"prize":[1.0,6.0],"lottery":[1.0,3.5]}}"#;
+
+    fn ml_detector() -> CallDetector {
+        let rules = RuleSet::default_rules().with_model(ScamModel::from_json(TINY_MODEL).unwrap());
+        CallDetector::new(Arc::new(rules))
+    }
+
+    fn ml_flags(obs: &Observation) -> Vec<&Flag> {
+        obs.flags
+            .iter()
+            .filter(|f| f.rule_id == ML_RULE_ID)
+            .collect()
+    }
+
+    #[test]
+    fn model_adds_medium_then_upgrades_to_its_cap() {
+        let mut d = ml_detector();
+        let first = d.observe(
+            Speaker::Caller,
+            "please call about the lottery results",
+            true,
+        );
+        let flags = ml_flags(&first);
+        assert_eq!(flags.len(), 1);
+        assert_eq!((flags[0].weight, flags[0].added), (3, 3));
+        assert_eq!(flags[0].phrase, "82% match to scam scripts");
+        assert_eq!(first.risk.score, 3);
+        assert!(first.risk_changed);
+
+        let second = d.observe(Speaker::Caller, "and also send a prize", true);
+        let flags = ml_flags(&second);
+        assert_eq!(
+            (flags[0].weight, flags[0].added),
+            (5, 2),
+            "upgrade adds the difference"
+        );
+        assert_eq!(second.risk.score, 5);
+
+        let third = d.observe(Speaker::Caller, "a prize a prize a prize", true);
+        assert!(ml_flags(&third).is_empty(), "no new points, no new flag");
+        assert_eq!(third.risk.score, 5);
+    }
+
+    #[test]
+    fn model_alone_cannot_reach_high() {
+        let mut d = ml_detector();
+        d.observe(
+            Speaker::Caller,
+            "claim your prize and the lottery money",
+            true,
+        );
+        assert_eq!(d.risk().level, crate::RiskLevel::Medium);
+        // A phrase rule agreeing is what tips it over.
+        d.observe(Speaker::Caller, "do not tell anyone", true);
+        assert_eq!(d.risk().level, crate::RiskLevel::High);
+    }
+
+    #[test]
+    fn model_reads_the_whole_call_not_just_the_last_utterance() {
+        let mut d = ml_detector();
+        // Two words is below min_words even though "prize" is a scam word.
+        assert!(ml_flags(&d.observe(Speaker::Caller, "the prize", true)).is_empty());
+        let obs = d.observe(Speaker::Caller, "was sent", true);
+        assert_eq!(ml_flags(&obs).len(), 1);
+    }
+
+    #[test]
+    fn model_ignores_interim_results_and_the_user() {
+        let mut d = ml_detector();
+        let interim = d.observe(Speaker::Caller, "send a prize please thanks", false);
+        assert!(ml_flags(&interim).is_empty());
+        let user = d.observe(Speaker::User, "should I send a prize please thanks", true);
+        assert!(user.flags.is_empty());
+        assert_eq!(d.risk().score, 0);
+        // Neither the interim nor the user's words reach the model later.
+        let later = d.observe(Speaker::Caller, "have a nice day dear", true);
+        assert!(ml_flags(&later).is_empty());
+    }
+
+    #[test]
+    fn flag_position_is_a_valid_offset_into_the_utterance() {
+        let mut d = ml_detector();
+        let text = "claim a prize here, caf\u{e9}";
+        let flag = d.observe(Speaker::Caller, text, true).flags.remove(0);
+        assert_eq!(&text[..flag.match_end], text);
+    }
+
+    #[test]
+    fn without_a_model_only_rules_score() {
+        let mut d = CallDetector::new(Arc::new(RuleSet::from_toml(crate::DEFAULT_RULES).unwrap()));
+        let obs = d.observe(Speaker::Caller, "send a prize to someone please", true);
+        assert!(ml_flags(&obs).is_empty());
+        assert_eq!(obs.risk.score, 0);
     }
 }

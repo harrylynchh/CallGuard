@@ -1,0 +1,5 @@
+CALLER: Hello, you have been selected to receive a federal relief payment.
+USER: Really? I don't remember applying for anything.
+CALLER: Your payment has already been approved. To release the funds we need your full banking details and a small administrative fee by tomorrow.
+USER: How much is the fee?
+CALLER: Just a few hundred dollars, and then the full payment goes straight to you.

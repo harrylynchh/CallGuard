@@ -47,6 +47,30 @@ patterns, weight) plus the risk thresholds (Low < 3, Medium 3–5, High ≥ 6).
 - Interim transcripts can raise a flag early. The final transcript for the same
   words doesn't flag again or double-count.
 
+### Statistical model
+
+On top of the phrase rules, a small classifier (TF-IDF word n-grams into
+logistic regression) reads **everything the caller has said so far** each time
+an utterance is finalized, and returns a scam probability. It never runs on
+interim results or on the user's speech. Probability maps to points via the
+`[ml]` section of `rules.toml` (default: p ≥ 0.75 adds 3, p ≥ 0.92 adds 5), so
+the model alone reaches Medium and needs a phrase rule to agree for High. Its
+flag shows on the live page as `ml_classifier`.
+
+The model is trained offline and shipped as `detector/model.json`; the Rust
+side only does inference (`detector/src/model.rs`).
+
+```sh
+pip install -r ml/requirements.txt
+python ml/train.py                    # trains on ml/data/*.txt, rewrites detector/model.json
+python ml/train.py --extra-scam transcripts-all.txt --exclude BA48FDC4   # add your own calls
+python -m pytest ml                   # Python tests
+cargo test --workspace                # Rust tests, including Rust-vs-Python scoring parity
+```
+
+After retraining, run `cargo test --workspace`: the parity test fails if
+`train.py` and `model.rs` ever tokenize differently.
+
 To tune detection, edit `rules.toml` and run `cargo test -p detector`. The fixture
 tests check that both scam scripts reach High and the pharmacy call stays Low.
 
@@ -121,5 +145,5 @@ WebSocket through transcription and detection to the call record.
   signature checked against a URL rebuilt from `PUBLIC_URL`.
 - **Fail open:** if `/voice` can't parse a request, it still dials the user.
 - **Loop guard:** a call from our own number is hung up.
-- Out of scope for the PoC: carrier forwarding, databases, auth, SMS, ML,
+- Out of scope for the PoC: carrier forwarding, databases, auth, SMS,
   spoken warnings and deployment.
